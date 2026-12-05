@@ -34,7 +34,7 @@ python -m lessons.lesson_01_basic_tao.main
 
 ```bash
 cp .env.example .env
-# 编辑 .env 填入你的 API key
+# 编辑 .env 填入你的 API key，并将 DEFAULT_LLM_BACKEND 改为 openai 或 ollama
 ```
 
 ## 课程目录

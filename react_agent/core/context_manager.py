@@ -53,7 +53,8 @@ class ContextManager:
     max_steps: int = 20
     keep_recent: int = 3
     steps: list[TAOStep] = field(default_factory=list)
-    _summary: str = ""
+    _summary_lines: list[str] = field(default_factory=list, repr=False)
+    _trimmed_count: int = field(default=0, repr=False)
 
     def add_step(self, step: TAOStep) -> None:
         """添加一个 TAO 步骤，超限时自动裁剪"""
@@ -64,19 +65,30 @@ class ContextManager:
     def _trim(self) -> None:
         """裁剪早期步骤，保留最近 keep_recent 轮
 
-        被裁剪的步骤会生成摘要，以保留关键信息。
+        被裁剪的步骤会追加到摘要中，以保留关键信息。
+        多次裁剪时摘要会累积，不会丢失更早的记录。
         """
         if len(self.steps) <= self.keep_recent:
             return
 
-        # 将早期步骤生成摘要
         old_steps = self.steps[:-self.keep_recent]
-        summary_parts = []
-        for i, step in enumerate(old_steps, 1):
-            summary_parts.append(f"步骤{i}: {step.action} → {step.observation[:50]}...")
+        for offset, step in enumerate(old_steps):
+            step_no = self._trimmed_count + offset + 1
+            observation = step.observation[:50]
+            suffix = "..." if len(step.observation) > 50 else ""
+            self._summary_lines.append(
+                f"步骤{step_no}: {step.action} → {observation}{suffix}"
+            )
 
-        self._summary = "【早期推理摘要】\n" + "\n".join(summary_parts)
+        self._trimmed_count += len(old_steps)
         self.steps = self.steps[-self.keep_recent:]
+
+    @property
+    def _summary(self) -> str:
+        """早期推理摘要文本（供展示和调试）"""
+        if not self._summary_lines:
+            return ""
+        return "【早期推理摘要】\n" + "\n".join(self._summary_lines)
 
     def get_trajectory_text(self) -> str:
         """获取完整轨迹文本，供 LLM 作为上下文
@@ -86,15 +98,15 @@ class ContextManager:
         """
         parts = []
 
-        if self._summary:
-            parts.append(self._summary)
+        summary = self._summary
+        if summary:
+            parts.append(summary)
             parts.append("")
 
-        for i, step in enumerate(self.get_display_step_numbers(), 1):
-            idx, s = step
-            parts.append(f"思维{idx}：{s.thought}")
-            parts.append(f"行动{idx}：{s.action}")
-            parts.append(f"观察{idx}：{s.observation}")
+        for idx, step in self.get_display_step_numbers():
+            parts.append(f"思维{idx}：{step.thought}")
+            parts.append(f"行动{idx}：{step.action}")
+            parts.append(f"观察{idx}：{step.observation}")
             parts.append("")
 
         return "\n".join(parts)
@@ -106,17 +118,15 @@ class ContextManager:
 
     def _get_offset(self) -> int:
         """计算因裁剪产生的序号偏移"""
-        if not self._summary:
-            return 0
-        # 从摘要中统计被裁剪的步骤数
-        return self._summary.count("步骤")
+        return self._trimmed_count
 
     @property
     def step_count(self) -> int:
         """已执行的总步数（包括被裁剪的）"""
-        return len(self.steps) + self._get_offset()
+        return len(self.steps) + self._trimmed_count
 
     def reset(self) -> None:
         """重置轨迹，清除所有步骤和摘要"""
         self.steps.clear()
-        self._summary = ""
+        self._summary_lines.clear()
+        self._trimmed_count = 0

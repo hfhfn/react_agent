@@ -26,6 +26,3 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-#Deleted:asyncio_mode = "auto"
-[tool.pytest_asyncio]
-default_fixture_loop_scope = "function"
